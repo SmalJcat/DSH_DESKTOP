@@ -5,12 +5,14 @@ import { cp, mkdir, readFile, rm } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { packager } from '@electron/packager'
 import { Arch, build as buildInstaller, Platform } from 'electron-builder'
+import { withPreservedPnpmWorkspaceState } from './pnpm-workspace-state.ts'
 import { materializeStagedLinks } from './staged-links.ts'
 
 const root = resolve(import.meta.dirname, '../../..')
 const artifacts = join(root, '.artifacts')
 const staging = join(artifacts, 'desktop-stage')
 const output = join(artifacts, 'desktop')
+const pnpmWorkspaceState = join(root, 'node_modules', '.pnpm-workspace-state-v1.json')
 const args = process.argv.slice(2)
 const hostOnly = args.includes('--host-only')
 const installer = args.includes('--installer')
@@ -75,7 +77,7 @@ async function restoreLegacyHoists(): Promise<void> {
 safeArtifactPath(staging)
 safeArtifactPath(output)
 await rm(staging, { recursive: true, force: true })
-await pnpmCommand([
+await withPreservedPnpmWorkspaceState(pnpmWorkspaceState, () => pnpmCommand([
   '--filter', '@deepseek-ai/dsh-desktop',
   'deploy', '--legacy', '--prod',
   // Deployment copies already-built artifacts; install lifecycle scripts are not part of the runtime closure.
@@ -84,7 +86,7 @@ await pnpmCommand([
   '--config.auto-install-peers=false',
   '--config.link-workspace-packages=true',
   staging,
-])
+]))
 await restoreLegacyHoists()
 await materializeStagedLinks(join(staging, 'node_modules'))
 if (hostOnly) {

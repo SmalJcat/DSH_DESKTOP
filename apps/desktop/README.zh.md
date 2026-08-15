@@ -23,7 +23,7 @@ pnpm run screenshot:desktop
 
 ## Runtime and packaging
 
-桌面启动用 `pnpm deploy --legacy --prod --config.ignore-scripts=true` 准备生产依赖闭包，恢复部署清单所需的直接 hoist，并在启动 Host 前把暂存的 junction 或 symlink 实体化。Host 子进程以 `--expose-internals` 启动 `dsh web --host 127.0.0.1 --port 0`；Web profile 的 HMR service 要求这个参数。`pnpm run verify-desktop-runtime-closure` 检查可达 workspace 闭包及其 peer 供给。
+桌面启动用 `pnpm deploy --legacy --prod --config.ignore-scripts=true` 准备生产依赖闭包，恢复部署清单所需的直接 hoist，并在启动 Host 前把暂存的 junction 或 symlink 实体化。打包流程会在 deploy 后恢复根 pnpm workspace-state 文件，避免暂存过程改变后续仓库命令使用的依赖模式。Host 子进程以 `--expose-internals` 启动 `dsh web --host 127.0.0.1 --port 0`；Web profile 的 HMR service 要求这个参数。`pnpm run verify-desktop-runtime-closure` 检查可达 workspace 闭包及其 peer 供给。
 
 `pnpm run package:desktop` 在 `.artifacts/desktop/` 下写出未打包进 ASAR 的 Electron 应用。`app/` 保持普通目录，使 Cordis 插件和原生依赖从部署路径解析。打包后启动实际 executable，以验证生产 Host 解析路径。
 

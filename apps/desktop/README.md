@@ -23,7 +23,7 @@ The default image is `.artifacts/dsh-desktop.png`. Direct Electron runs accept `
 
 ## Runtime and packaging
 
-Desktop startup prepares a production dependency closure with `pnpm deploy --legacy --prod --config.ignore-scripts=true`, restores direct hoists required by the deployed manifest, and materializes staged junctions or symlinks before launching the Host. The Host child starts `dsh web --host 127.0.0.1 --port 0` with `--expose-internals`; the flag is required by the Web profile's HMR service. `pnpm run verify-desktop-runtime-closure` checks the reachable workspace closure and its peer supply.
+Desktop startup prepares a production dependency closure with `pnpm deploy --legacy --prod --config.ignore-scripts=true`, restores direct hoists required by the deployed manifest, and materializes staged junctions or symlinks before launching the Host. Packaging restores the root pnpm workspace-state file after deploy so staging cannot change the dependency mode used by later repository commands. The Host child starts `dsh web --host 127.0.0.1 --port 0` with `--expose-internals`; the flag is required by the Web profile's HMR service. `pnpm run verify-desktop-runtime-closure` checks the reachable workspace closure and its peer supply.
 
 `pnpm run package:desktop` writes an unpacked Electron application under `.artifacts/desktop/`. `app/` stays outside ASAR so Cordis plugins and native dependencies resolve from ordinary deployed paths. Run the packaged executable after packaging to verify the production Host resolution path.
 

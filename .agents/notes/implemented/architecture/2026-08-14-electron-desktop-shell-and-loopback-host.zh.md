@@ -22,7 +22,7 @@ Harness 需要一个原生桌面窗口，以 Codex 风格的桌面 chrome 呈现
 
 ### Packaging and screenshots
 
-桌面打包用 pnpm legacy 布局和 `--config.ignore-scripts=true` 部署 workspace 依赖闭包；部署复制的是已构建产物，而安装生命周期脚本可能要求仅开发环境提供的包。随后恢复部署清单所需的直接 hoist，并在 Electron Packager 运行前把暂存的 junction/symlink 实体化。未打包进 ASAR 的应用保留 `app/`，因为 Host 要从部署文件系统解析 Cordis 插件和原生依赖。`verify-desktop-runtime-closure` 单独检查可达闭包及其 peer 供给，不改变根目录供给的运行时图检查。
+桌面打包用 pnpm legacy 布局和 `--config.ignore-scripts=true` 部署 workspace 依赖闭包；部署复制的是已构建产物，而安装生命周期脚本可能要求仅开发环境提供的包。pnpm legacy deploy 会把部署设置记到根 workspace state，因此打包流程会快照 `.pnpm-workspace-state-v1.json`，并在部署成功或失败后恢复其原始字节。随后恢复部署清单所需的直接 hoist，并在 Electron Packager 运行前把暂存的 junction/symlink 实体化。未打包进 ASAR 的应用保留 `app/`，因为 Host 要从部署文件系统解析 Cordis 插件和原生依赖。`verify-desktop-runtime-closure` 单独检查可达闭包及其 peer 供给，不改变根目录供给的运行时图检查。
 
 在 Windows x64 上，electron-builder 直接使用这个预打包目录创建交互式的当前用户 NSIS 安装器，不重新构建或裁剪应用。安装器允许用户选择安装目录，创建开始菜单和桌面快捷方式，并在卸载时保留应用数据。
 
@@ -48,4 +48,4 @@ Windows 发布工作流会在手动触发和 `desktop-v*` tag 上构建安装器
 
 ## Verification
 
-`pnpm run test:desktop` 覆盖 Host readiness/IPC 关闭和暂存链接实体化。`pnpm --filter @deepseek-ai/dsh-desktop run build` 与 `pnpm run verify-desktop-runtime-closure` 校验桌面产物和可达依赖图。隐藏 Electron 截图命令已在宽窄 viewport 运行，真实 loopback Browser 会话也验证了侧栏折叠、模式选择、Escape 关闭和窄 viewport 溢出检查。真实 NSIS 包已完成静默安装，通过截图路径启动已安装的 executable，并完成静默卸载。目前没有原生 Electron macOS `activate` 事件 harness；单飞与 rejection 路径保持在本地实现中，真实 Electron 启动/截图路径覆盖渲染器生命周期。
+`pnpm run test:desktop` 覆盖 Host readiness/IPC 关闭、暂存链接实体化，以及操作成功、失败和状态文件起初不存在时的 pnpm workspace-state 恢复。`pnpm --filter @deepseek-ai/dsh-desktop run build` 与 `pnpm run verify-desktop-runtime-closure` 校验桌面产物和可达依赖图。隐藏 Electron 截图命令已在宽窄 viewport 运行，真实 loopback Browser 会话也验证了侧栏折叠、模式选择、Escape 关闭和窄 viewport 溢出检查。真实 NSIS 包已完成静默安装，通过截图路径启动已安装的 executable，并完成静默卸载。目前没有原生 Electron macOS `activate` 事件 harness；单飞与 rejection 路径保持在本地实现中，真实 Electron 启动/截图路径覆盖渲染器生命周期。
