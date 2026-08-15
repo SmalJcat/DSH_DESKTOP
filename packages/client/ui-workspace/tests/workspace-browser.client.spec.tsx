@@ -79,6 +79,10 @@ function mount(overrides: Partial<WorkspaceBrowserProps> = {}) {
     insertWorkspaceBefore: vi.fn(async () => {}),
     insertSessionBefore: vi.fn(async () => {}),
     createWorkspace: vi.fn(async () => workspace('created', [])),
+    listDirectory: vi.fn(async () => ({
+      path: '/projects/alpha', home: '/projects', crumbs: [], entries: [], files: [], truncated: false,
+    })),
+    openPath: vi.fn(async () => {}),
     useDirectoryFlow: bindSnapshotSelector({ getSnapshot: () => true, subscribe: () => () => {} }),
     renderSlot: ((_name: string, owner: { open: boolean }) => (owner.open ? <div data-testid="directory-flow" /> : null)) as never,
     t,
@@ -95,6 +99,48 @@ function rerender(b: ReturnType<typeof mount>, overrides: Partial<WorkspaceBrows
 }
 
 describe('WorkspaceBrowser', () => {
+  it('switches to the current session cwd and returns to the session tree', async () => {
+    const listDirectory = vi.fn(async (path?: string) => ({
+      path: path ?? '/projects/alpha',
+      home: '/projects',
+      crumbs: [{ name: 'alpha', path: '/projects/alpha', hidden: false }],
+      entries: [],
+      files: [{ name: 'README.md', path: '/projects/alpha/README.md', hidden: false }],
+      truncated: false,
+    }))
+    const b = mount({
+      useSessions: hook(sessionState([
+        summary('alpha-s', 1, { cwd: '/projects/alpha' }),
+      ], { current: sid('alpha-s') })),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['alpha-s'])])),
+      listDirectory,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '切换文件视图' }))
+    await waitFor(() => { expect(screen.getByText('README.md')).toBeTruthy() })
+    expect(listDirectory).toHaveBeenCalledWith('/projects/alpha', expect.any(AbortSignal))
+    expect(screen.getByText('文件')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '视图选项' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回会话视图' }))
+    expect(screen.getByText('工作区')).toBeTruthy()
+    expect(screen.getByText('alpha')).toBeTruthy()
+    expect(b.props.openPath).toBeDefined()
+  })
+
+  it('falls back to the recent Workspace path when there is no current session cwd', async () => {
+    const listDirectory = vi.fn(async (path?: string) => ({
+      path: path ?? '/projects/alpha', home: '/projects', crumbs: [], entries: [], files: [], truncated: false,
+    }))
+    mount({
+      useWorkspaces: hook(workspaceState([workspace('alpha', [])])),
+      listDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '切换文件视图' }))
+    await waitFor(() => { expect(listDirectory).toHaveBeenCalledWith('/projects/alpha', expect.any(AbortSignal)) })
+    expect(screen.getByText('文件')).toBeTruthy()
+  })
+
   it('prunes deleted Workspace view state only after the Workspace baseline is ready', async () => {
     const pending = {
       ...workspaceState([]),
@@ -700,6 +746,26 @@ describe('WorkspaceBrowser', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('rail file control expands directly into the file view', async () => {
+    const expandSidebar = vi.fn()
+    const listDirectory = vi.fn(async (path?: string) => ({
+      path: path ?? '/projects/alpha', home: '/projects', crumbs: [], entries: [], files: [], truncated: false,
+    }))
+    const b = mount({
+      wide: false,
+      expandSidebar,
+      useWorkspaces: hook(workspaceState([workspace('alpha', [])])),
+      listDirectory,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '切换文件视图' }))
+    expect(expandSidebar).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull()
+
+    rerender(b, { wide: true })
+    await waitFor(() => { expect(listDirectory).toHaveBeenCalledWith('/projects/alpha', expect.any(AbortSignal)) })
+    expect(screen.getByText('文件')).toBeTruthy()
   })
 
   it('rail add-workspace raises the directory flow in place, with no menu and no expansion', () => {

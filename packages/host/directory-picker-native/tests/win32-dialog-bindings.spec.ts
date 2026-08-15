@@ -30,6 +30,7 @@ interface ComWorld {
   /** Contexts `SetThreadDpiAwarenessContext` accepts; others return NULL. */
   supportedDpiContexts: number[]
   enumThrows: boolean
+  decodeThrows: boolean
   path: string
   titles: string[]
   options: number[]
@@ -45,7 +46,7 @@ interface ComWorld {
 function comWorld(overrides: Partial<ComWorld> = {}): ComWorld {
   return {
     coInitHr: 0, coCreateHr: 0, showHr: 0, getResultHr: 0, getDisplayNameHr: 0,
-    hasThreadDpi: true, supportedDpiContexts: [-4], enumThrows: false,
+    hasThreadDpi: true, supportedDpiContexts: [-4], enumThrows: false, decodeThrows: false,
     path: 'C:\\选中\\directory',
     titles: [], options: [], dpiContexts: [], freed: [], released: [], posted: [],
     registered: 0, unregistered: 0, uninitialized: 0,
@@ -127,15 +128,11 @@ function installFakeKoffi(world: ComWorld): void {
       proto: (declaration: string) => ({ declaration }),
       pointer: (type: unknown) => type,
       sizeof: (type: string) => { void type; return FAKE_POINTER_SIZE },
-      view: (value: unknown, len: number): ArrayBuffer => {
-        const bytes = Buffer.alloc(len)
-        bytes.write((value as FakePtr).text as string, 'utf16le')
-        return bytes.buffer
-      },
+      // Electron forbids the external ArrayBuffer returned by koffi.view().
+      view: () => { throw new Error('external buffers are unavailable') },
       register: (fn: (hwnd: unknown, lparam: unknown) => number) => { world.registered += 1; return { fn } },
       unregister: () => { world.unregistered += 1 },
-      decode: (value: unknown, offsetOrType: unknown): unknown => {
-        if (offsetOrType === 'str16') return (value as FakePtr).text
+      decode: Object.assign((value: unknown, offsetOrType: unknown): unknown => {
         if (typeof offsetOrType === 'number') {
           // Vtable slot read: offsets must be multiples of the fake width.
           if (offsetOrType % FAKE_POINTER_SIZE !== 0) throw new Error(`vtable offset ${offsetOrType} is not pointer-aligned`)
@@ -145,7 +142,12 @@ function installFakeKoffi(world: ComWorld): void {
         // decode(x, 'void *'): out-buffer read or vtable read.
         if (outBuffers.has(value)) return outBuffers.get(value)
         return { owner: value as FakePtr }
-      },
+      }, {
+        string16: (value: unknown): string => {
+          if (world.decodeThrows) throw new Error('UTF-16 decode failed')
+          return (value as FakePtr).text as string
+        },
+      }),
       call: (fn: { call: (args: unknown[]) => number }, _proto: unknown, _self: unknown, ...args: unknown[]) => fn.call(args),
     },
   }))
@@ -239,6 +241,15 @@ describe('loadWin32DialogBindings over the fake COM world', () => {
     expect(nameWorld.released).toEqual(['item', 'dialog'])
     expect(nameWorld.freed).toHaveLength(0)
   })
+
+  it('frees the display name when UTF-16 decoding fails', async () => {
+    const world = comWorld({ decodeThrows: true })
+    installFakeKoffi(world)
+    const bindings = await (await loadBindingsModule()).loadWin32DialogBindings()
+    expect(() => runFolderDialog(bindings, 'Pick', vi.fn())).toThrow('UTF-16 decode failed')
+    expect(world.freed).toHaveLength(1)
+    expect(world.released).toEqual(['item', 'dialog'])
+  })
 })
 
 describe('closeThreadWindows over the fake COM world', () => {
@@ -268,15 +279,13 @@ describe('the worker entry over a mocked process boundary', () => {
   const originalSend = process.send?.bind(process)
   const originalTitle = process.env.DSH_DIALOG_TITLE
 
-  const installBoundary = (): { posted: { kind: string; message?: string }[] } => {
+  // The lifecycle case opts into callback flushing with a mocked disconnect.
+  const installBoundary = (flushCallbacks = false): { posted: { kind: string; message?: string }[] } => {
     const posted: { kind: string; message?: string }[] = []
     process.env.DSH_DIALOG_TITLE = 'Pick'
-    // Never invoke the post callback: it runs the worker's disconnect(), and
-    // this process is IPC-connected under the forks pool — severing vitest's
-    // own channel would kill the test worker. The real close lifecycle
-    // belongs to built-worker.e2e.ts.
-    ;(process as { send?: unknown }).send = (message: { kind: string }) => {
+    ;(process as { send?: unknown }).send = (message: { kind: string }, callback?: () => void) => {
       posted.push(message)
+      if (flushCallbacks) callback?.()
       return true
     }
     return { posted }
@@ -313,6 +322,33 @@ describe('the worker entry over a mocked process boundary', () => {
       { kind: 'showing', threadId: 11 },
       { kind: 'done', path: 'C:\\from-worker' },
     ])
+  })
+
+  it('keeps the channel open for showing and closes it after a terminal result', async () => {
+    const disconnect = vi.spyOn(process, 'disconnect').mockImplementation(() => true)
+    try {
+      const { posted } = installBoundary(true)
+      vi.doMock('../src/win32-dialog-bindings.ts', () => ({
+        loadWin32DialogBindings: async () => ({
+          setThreadDpiAwareness: () => undefined,
+          coInitializeSta: () => 0,
+          coUninitialize: () => undefined,
+          currentThreadId: () => 11,
+          createFolderDialog: () => ({
+            setOptions: () => 0,
+            setTitle: () => 0,
+            show: () => 0,
+            resultPath: () => ({ hr: 0, path: 'C:\\from-worker' }),
+            release: () => undefined,
+          }),
+        }),
+      }))
+      await import('../src/win32-dialog-worker.ts')
+      expect(posted.map(({ kind }) => kind)).toEqual(['showing', 'done'])
+      expect(disconnect).toHaveBeenCalledOnce()
+    } finally {
+      disconnect.mockRestore()
+    }
   })
 
   it('posts the failure message when the native surface cannot load', async () => {

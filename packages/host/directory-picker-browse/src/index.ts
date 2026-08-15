@@ -59,6 +59,8 @@ export interface ListingCandidate {
   name: string
   /** Dirent says directory (no probe needed). */
   isDirectory: boolean
+  /** Dirent says regular file (no probe needed). */
+  isFile: boolean
   /** Dirent says symlink (enterability needs a stat probe). */
   isSymbolicLink: boolean
 }
@@ -150,31 +152,39 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * One listing row for a dirent, following symlinks to directories; null for
- * non-directories and broken/cyclic links (skipped silently — the browser
- * shows what can be entered, and a broken link cannot).
+ * One listing row for a dirent, following symlinks to regular children; null
+ * for special entries and broken/cyclic links (skipped silently). The caller
+ * keeps directory and file rows in separate wire arrays.
  */
-async function directoryRow(
-  parent: string, name: string, isDirectory: boolean, isSymbolicLink: boolean, signal: AbortSignal | undefined,
-): Promise<DirectoryEntry | null> {
+async function listingRow(
+  parent: string,
+  name: string,
+  isDirectory: boolean,
+  isFile: boolean,
+  isSymbolicLink: boolean,
+  signal: AbortSignal | undefined,
+): Promise<{ entry: DirectoryEntry; file: boolean } | null> {
   const path = join(parent, name)
-  let enterable = isDirectory
-  if (!enterable && isSymbolicLink) {
+  let directory = isDirectory
+  let file = isFile
+  if (!directory && !file && isSymbolicLink) {
     try {
       // The probe races the caller too: a symlink target on a stalled
       // network filesystem must not keep a departed caller's request alive.
-      enterable = (await raceAbort(stat(path), signal)).isDirectory()
+      const target = await raceAbort(stat(path), signal)
+      directory = target.isDirectory()
+      file = target.isFile()
     } catch {
       /* v8 ignore next 2 -- an abort landing mid-probe needs a stalled stat; the per-candidate check in list covers the settled path. */
       if (signal?.aborted) throw asError(signal.reason)
-      // Broken or cyclic symlink: stat is the probe, failure means "not enterable".
+      // Broken or cyclic symlink: stat is the probe, failure means "not listable".
       return null
     }
   }
-  if (!enterable) return null
+  if (!directory && !file) return null
   // POSIX hidden convention; Windows' hidden attribute is not exposed by
   // dirents (Known Limitations). The client owns whether hidden rows show.
-  return { name, path, hidden: name.startsWith('.') }
+  return { entry: { name, path, hidden: name.startsWith('.') }, file }
 }
 
 /** Validated plugin configuration. */
@@ -187,9 +197,9 @@ export interface Config {
 export default class BrowseDirectoryPicker extends DirectoryPicker {
   /**
    * `maxEntries` bounds the complete listing level a single `list` call may
-   * materialize and put on the wire: at most this many child-directory rows
-   * (hidden rows included), with `truncated` flagging a cut level. The
-   * default follows GitHub's web UI, which truncates directory listings at
+   * materialize and put on the wire: at most this many child rows (files and
+   * directories, hidden rows included), with `truncated` flagging a cut level.
+   * The default follows GitHub's web UI, which truncates directory listings at
    * 1,000 entries.
    */
   static Config: z<Config> = z.object({
@@ -254,10 +264,16 @@ export default class BrowseDirectoryPicker extends DirectoryPicker {
         for (;;) {
           const dirent = await raceAbort(level.read(), signal)
           if (dirent === null) break
-          // Only rows a browser could enter contend for the window; dirent
-          // says "directory" outright, a symlink needs the later stat probe.
-          if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue
-          const candidate = { name: dirent.name, isDirectory: dirent.isDirectory(), isSymbolicLink: dirent.isSymbolicLink() }
+          // Regular files and directories are retained; a symlink needs the
+          // later stat probe to classify its target. Special entries never
+          // reach the browser.
+          if (!dirent.isDirectory() && !dirent.isFile() && !dirent.isSymbolicLink()) continue
+          const candidate = {
+            name: dirent.name,
+            isDirectory: dirent.isDirectory(),
+            isFile: dirent.isFile(),
+            isSymbolicLink: dirent.isSymbolicLink(),
+          }
           if (boundedInsert(window, candidate, keep)) evicted = true
         }
       } finally {
@@ -280,20 +296,29 @@ export default class BrowseDirectoryPicker extends DirectoryPicker {
       throw new DirectoryPickerError('directory-unreadable', target, `cannot list ${target}: ${messageOf(error)}`)
     }
     const entries: DirectoryEntry[] = []
+    const files: DirectoryEntry[] = []
     let truncated = evicted
     for (const candidate of window) {
       // A caller that departed between reads and probes stops before the
-      // next probe (each probe's own await is raced inside directoryRow).
+      // next probe (each probe's own await is raced inside listingRow).
       signal?.throwIfAborted()
-      const row = await directoryRow(target, candidate.name, candidate.isDirectory, candidate.isSymbolicLink, signal)
+      const row = await listingRow(
+        target,
+        candidate.name,
+        candidate.isDirectory,
+        candidate.isFile,
+        candidate.isSymbolicLink,
+        signal,
+      )
       if (row === null) continue
-      if (entries.length === this.config.maxEntries) {
+      if (entries.length + files.length === this.config.maxEntries) {
         truncated = true
         break
       }
-      entries.push(row)
+      if (row.file) files.push(row.entry)
+      else entries.push(row.entry)
     }
-    return { path: target, home, crumbs: ancestryCrumbs(target), entries, truncated }
+    return { path: target, home, crumbs: ancestryCrumbs(target), entries, files, truncated }
   }
 
   private async createDirectory(path: string, name: string): Promise<string> {

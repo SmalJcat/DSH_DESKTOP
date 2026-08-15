@@ -1,0 +1,17 @@
+appId: ai.deepseek.harness
+productName: DeepSeek Harness
+executableName: deepseek-harness
+directories:
+  output: ../../.artifacts/installer
+  buildResources: build
+artifactName: DeepSeek-Harness-${version}-win-${arch}.${ext}
+asar: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DeepSeek Harness
+  uninstallDisplayName: DeepSeek Harness
+  deleteAppDataOnUninstall: false

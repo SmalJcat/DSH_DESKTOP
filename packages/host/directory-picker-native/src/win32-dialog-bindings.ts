@@ -16,29 +16,30 @@ import type { Win32DialogBindings, Win32FolderDialog } from './win32-dialog-logi
 
 interface KoffiFunction { (...args: unknown[]): unknown }
 interface KoffiLibrary { func(convention: string, name: string, result: string, args: string[]): KoffiFunction }
+interface KoffiDecode {
+  (value: unknown, offsetOrType: unknown, type?: unknown): unknown
+  string16(value: unknown, length?: number | bigint): string
+}
 interface Koffi {
   load(path: string): KoffiLibrary
   proto(declaration: string): unknown
   pointer(type: unknown): unknown
   call(pointer: unknown, proto: unknown, ...args: unknown[]): unknown
-  decode(value: unknown, offsetOrType: unknown, type?: unknown): unknown
+  decode: KoffiDecode
   register(fn: (...args: unknown[]) => unknown, type: unknown): unknown
   unregister(callback: unknown): void
   sizeof(type: string): number
-  view(ref: unknown, len: number): ArrayBuffer
 }
 
 /**
- * Read a NUL-terminated UTF-16 string at a native address. koffi's
- * `_Out_ void **` out-params surface a raw address, and
- * `koffi.decode(addr, 'str16')` would dereference it as a pointer — crash
- * on real Windows — so view the memory directly instead.
+ * Copy a NUL-terminated UTF-16 string returned by a Win32 out-pointer.
+ * Use Koffi's specialized decoder: the generic `decode(ptr, 'str16')`
+ * treats `ptr` as storage for another pointer, while `decode.string16(ptr)`
+ * reads the returned character address without creating Electron's forbidden
+ * external `ArrayBuffer`.
  */
 function readUtf16(koffi: Koffi, address: unknown): string {
-  const bytes = Buffer.from(koffi.view(address, 32768))
-  let end = 0
-  while (end + 1 < bytes.length && bytes[end] !== 0) end += 2
-  return bytes.toString('utf16le', 0, end)
+  return koffi.decode.string16(address)
 }
 
 const COINIT_APARTMENTTHREADED = 0x2
@@ -156,9 +157,11 @@ export async function loadWin32DialogBindings(): Promise<Win32DialogBindings> {
             const nameOut: unknown[] = [null]
             const gotName = method(item, SLOT_GET_DISPLAY_NAME, protoGetDisplayName)(SIGDN_FILESYSPATH, nameOut)
             if (gotName < 0) return { hr: gotName }
-            const path = readUtf16(koffi, nameOut[0])
-            coTaskMemFree(nameOut[0])
-            return { hr: gotName, path }
+            try {
+              return { hr: gotName, path: readUtf16(koffi, nameOut[0]) }
+            } finally {
+              coTaskMemFree(nameOut[0])
+            }
           } finally {
             method(item, SLOT_RELEASE, protoRelease)()
           }

@@ -90,6 +90,7 @@ export function AppFrame({
   actions,
   renderSlot,
 }: AppFrameProps) {
+  const desktop = document.body.dataset.dshDesktop === 'true'
   const panels = useStore(s => s)
   const detailsSession = useSessions((s) => {
     const current = s.current
@@ -169,7 +170,13 @@ export function AppFrame({
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-details-collapsed={cols.details === 0 || undefined}
       data-dragging={dragging || undefined}
+      data-desktop={desktop || undefined}
     >
+      {desktop && (
+        <div className={css.desktopTitlebar} aria-hidden="true">
+          <span className={css.desktopTitle}>DeepSeek Harness</span>
+        </div>
+      )}
       <div className={css.sidebarCol}>
         {/* Render-site slot call with live concession output: a closed
             sidebar keeps the mounted slot at the compact-rail width, and the

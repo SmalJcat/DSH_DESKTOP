@@ -47,10 +47,11 @@ export interface DirectoryListing {
   crumbs: DirectoryEntry[]
   /** Direct child directories, name-sorted; symlinks to directories included. */
   entries: DirectoryEntry[]
+  /** Direct child files, name-sorted; symlinks to regular files included; absent for directory-only backends. */
+  files?: DirectoryEntry[]
   /**
-   * True when the backend cut `entries` at its complete-result bound: the
-   * level has more child directories than reported, and the missing rows are
-   * the name-sorted tail (hidden rows count toward the bound).
+   * True when the backend cut the combined file-and-directory result at its
+   * complete-result bound; hidden rows count toward the bound.
    */
   truncated: boolean
 }

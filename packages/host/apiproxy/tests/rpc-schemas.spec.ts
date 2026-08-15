@@ -331,9 +331,15 @@ describe('host domain schemas', () => {
       home: '/home/u',
       crumbs: [{ name: '/', path: '/', hidden: false }, { name: 'p', path: '/home/u/p', hidden: false }],
       entries: [{ name: '.dot', path: '/home/u/p/.dot', hidden: true }],
+      files: [{ name: 'README.md', path: '/home/u/p/README.md', hidden: false }],
       truncated: false,
     })
     expect(listing.entries[0]?.hidden).toBe(true)
+    expect(listing.files?.[0]?.name).toBe('README.md')
+    expect(() => hostListDirectoryValueSchema.parse({
+      path: '/x', home: '/x', crumbs: [], entries: [],
+      files: [{ name: 'bad', path: '/x/bad', hidden: 'no' }], truncated: false,
+    })).toThrow()
     // The flag is part of the wire value, not an optional decoration.
     expect(() => hostListDirectoryValueSchema.parse({ path: '/x', home: '/x', crumbs: [], entries: [] })).toThrow()
     expect(hostCreateDirectoryRequestSchema.parse({ path: '/x', name: 'new' })).toEqual({ path: '/x', name: 'new' })

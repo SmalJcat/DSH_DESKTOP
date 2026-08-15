@@ -2,8 +2,8 @@
  * The workspace/session browsing region filling the sidebar shell's
  * `sidebar.workspaces` hole: section header (title + view options + add
  * workspace), search, the grouped tree or flat list, and the workspace
- * dialogs. Wide state renders the full browser; rail state renders the two
- * region icons (search / add workspace) as 36px controls on the shell's shared
+ * dialogs. Wide state renders the full browser; rail state renders the
+ * file-view, search, and add-workspace icons as 36px controls on the shell's shared
  * rail entry path, each requesting expansion through the owner share. Adding
  * is the header button's one action, so it raises the directory flow with no
  * menu in between; the flow and its error dialog live in WorkspacePicker
@@ -12,8 +12,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconCloseFill14, IconPersonalizationOutline16,
-  IconProjectAddOutline16, IconSearchOutline16, Menu, Modal, Tooltip,
+  Button, IconCloseFill14, IconCodeOutline16, IconFolderOpenOutline16,
+  IconPersonalizationOutline16, IconProjectAddOutline16, IconSearchOutline16,
+  Menu, Modal, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   SessionId, SessionListState, SessionSearchResultItem, WorkspaceId, WorkspaceView,
@@ -24,6 +25,7 @@ import { deriveFlat, deriveGroups, deriveSearchResults, UNGROUPED_KEY } from './
 import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './rows/Rows.tsx'
 import { FLAT_SESSION_ORDER_KEY } from './stores.ts'
 import { WorkspacePickFlow } from './WorkspacePicker.tsx'
+import { WorkspaceFileBrowser } from './WorkspaceFileBrowser.tsx'
 import css from './WorkspaceBrowser.module.css'
 
 /**
@@ -189,6 +191,31 @@ function ViewOptionsMenu({ groupBy, orderBy, onGroupPick, onOrderPick, t }: {
         </Tooltip>
       )}
     />
+  )
+}
+
+/** Toggle between the session tree and the current workspace's file view. */
+function WorkspaceModeButton({ fileView, wide, onToggle, t }: {
+  fileView: boolean
+  wide: boolean
+  onToggle: () => void
+  t: WorkspaceBrowserProps['t']
+}) {
+  const label = fileView ? t('files.sessions') : t('files.toggle')
+  return (
+    <Tooltip label={label} side="bottom" delayMs={500}>
+      <button
+        type="button"
+        className={css.iconButton}
+        aria-label={label}
+        aria-pressed={fileView}
+        onClick={onToggle}
+      >
+        {fileView
+          ? <IconCodeOutline16 size={wide ? 16 : 18} />
+          : <IconFolderOpenOutline16 size={wide ? 16 : 18} />}
+      </button>
+    </Tooltip>
   )
 }
 
@@ -755,6 +782,8 @@ export function WorkspaceBrowser({
   archiveSession,
   insertSessionBefore,
   createWorkspace,
+  listDirectory,
+  openPath,
   searchSessions,
   searchResultLimit,
   useDirectoryFlow,
@@ -764,6 +793,15 @@ export function WorkspaceBrowser({
   const workspaces = useWorkspaces(state => state.items)
   const workspacePhase = useWorkspaces(state => state.phase)
   const archivedSessionIds = useWorkspaces(state => state.archivedSessionIds)
+  const recentWorkspaceId = useWorkspaces(state => state.recentWorkspaceId)
+  const currentSessionCwd = useSessions((state) => {
+    const current = state.current
+    const cwd = current === undefined ? undefined : state.byId[current]?.cwd
+    return cwd === undefined || cwd.trim() === '' ? undefined : cwd
+  })
+  const currentWorkspacePath = currentSessionCwd
+    ?? workspaces.find(workspace => workspace.workspaceId === recentWorkspaceId)?.path
+    ?? workspaces[0]?.path
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
   const directoryFlowAvailable = useDirectoryFlow(occupied => occupied)
@@ -784,6 +822,7 @@ export function WorkspaceBrowser({
   // does not silently drop an in-progress filter.
   const [query, setQuery] = useState('')
   const [searchExpanded, setSearchExpanded] = useState(false)
+  const [fileView, setFileView] = useState(false)
   const normalizedQuery = sanitizeSearchQuery(query).trim()
   const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
     query: '',
@@ -798,6 +837,13 @@ export function WorkspaceBrowser({
   const [wsPickerOpen, setWsPickerOpen] = useState(false)
   const wsPlusRef = useRef<HTMLButtonElement>(null)
   const composingRef = useRef(false)
+
+  const toggleFileView = (): void => {
+    setFileView(value => !value)
+    setSearchExpanded(false)
+    setWsPickerOpen(false)
+    if (!wide) expandSidebar()
+  }
 
   // Rail search = expand + land in the search box: the flag arms before the
   // expand request; once the shell flips wide the input mounts and takes focus.
@@ -830,6 +876,7 @@ export function WorkspaceBrowser({
   }, [normalizedQuery, wide, searchExpanded])
 
   useEffect(() => {
+    if (fileView) return
     if (normalizedQuery === '') {
       setRemoteSearch({ query: '', status: 'idle', items: [], hasMore: false })
       return
@@ -864,7 +911,7 @@ export function WorkspaceBrowser({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [normalizedQuery, searchSessions])
+  }, [fileView, normalizedQuery, searchSessions])
 
   // Rename dialog (browser-owned so it outlives row unmounts during collapse).
   const [renameTarget, setRenameTarget] = useState<{ workspaceId: WorkspaceId; currentTitle: string } | null>(null)
@@ -972,15 +1019,91 @@ export function WorkspaceBrowser({
     })
   }
 
+  const renderListBody = () => {
+    if (!wide) return null
+    if (fileView) {
+      return (
+        <WorkspaceFileBrowser
+          rootPath={currentWorkspacePath}
+          listDirectory={listDirectory}
+          openPath={openPath}
+          t={t}
+        />
+      )
+    }
+    if (normalizedQuery !== '') {
+      return (
+        <SearchResults
+          useSessions={useSessions}
+          open={open}
+          workspaces={workspaces}
+          archivedSessionIds={archivedSessionIds}
+          query={normalizedQuery}
+          remote={remoteSearch}
+          resultLimit={searchResultLimit}
+          t={t}
+        />
+      )
+    }
+    if (groupBy === 'flat') {
+      return (
+        <FlatList
+          useSessions={useSessions} open={open} forkSession={forkSession}
+          onSessionRename={onSessionRename} onSessionArchive={onSessionArchive}
+          archivedSessionIds={archivedSessionIds}
+          orderBy={orderBy}
+          sessionOrderByAccount={sessionOrderByAccount}
+          sessionUpdatedAtByAccount={sessionUpdatedAtByAccount}
+          syncSessionOrderAccount={actions.syncSessionOrderAccount}
+          setSessionOrder={actions.setSessionOrder}
+          t={t}
+        />
+      )
+    }
+    return (
+      <SessionTree
+        useSessions={useSessions}
+        onSessionRename={onSessionRename}
+        onSessionArchive={onSessionArchive}
+        forkSession={forkSession}
+        workspaces={workspaces}
+        groupExpansion={groupExpansion}
+        setGroupExpanded={actions.setGroupExpanded}
+        sessionOrderByAccount={sessionOrderByAccount}
+        sessionUpdatedAtByAccount={sessionUpdatedAtByAccount}
+        syncSessionOrderAccount={actions.syncSessionOrderAccount}
+        setSessionOrder={actions.setSessionOrder}
+        archivedSessionIds={archivedSessionIds}
+        startSession={startSession}
+        open={open}
+        insertWorkspaceBefore={insertWorkspaceBefore}
+        insertSessionBefore={insertSessionBefore}
+        orderBy={orderBy}
+        t={t}
+        onRenameRequest={(workspaceId, currentTitle) => {
+          setRenameTarget({ workspaceId, currentTitle })
+          setRenameDraft(currentTitle)
+          setRenameError(null)
+        }}
+        onDeleteRequest={(workspaceId, title) => {
+          setDeleteTarget({ workspaceId, title })
+          setDeleteError(null)
+        }}
+      />
+    )
+  }
+
   return (
     <div className={clsx(css.root, !wide && css.rail)}>
       <div className={css.sectionHeader}>
         {wide && (
           <span className={clsx(css.sectionLabel, css.wide, searchExpanded && css.sectionLabelHidden)}>
-            {groupBy === 'flat' ? t('section.sessions') : t('section.workspaces')}
+            {fileView
+              ? t('files.section')
+              : groupBy === 'flat' ? t('section.sessions') : t('section.workspaces')}
           </span>
         )}
-        {wide && (
+        {wide && !fileView && (
           <div className={clsx(css.searchSlot, searchExpanded && css.searchSlotExpanded)}>
             <div
               ref={searchRoot}
@@ -1038,7 +1161,7 @@ export function WorkspaceBrowser({
           </div>
         )}
         <div className={clsx(css.headerActions, wide && searchExpanded && css.headerActionsHidden)}>
-          {wide && (
+          {!fileView && wide && (
             <ViewOptionsMenu
               groupBy={groupBy}
               orderBy={orderBy}
@@ -1047,10 +1170,11 @@ export function WorkspaceBrowser({
               t={t}
             />
           )}
+          <WorkspaceModeButton fileView={fileView} wide={wide} onToggle={toggleFileView} t={t} />
           {/* Adding is the button's one action, so a composition with no
               picking affordance has nothing to offer here: the region hides the
               button rather than leaving a dead one in the header. */}
-          {directoryFlowAvailable && (
+          {!fileView && directoryFlowAvailable && (
             <Tooltip label={t('workspace.add')} side="bottom" delayMs={500}>
               <button
                 ref={wsPlusRef}
@@ -1086,7 +1210,7 @@ export function WorkspaceBrowser({
       </div>
 
       {/* The collapsed rail keeps search as its own 36px control. */}
-      {!wide && <div className={css.search}>
+      {!wide && !fileView && <div className={css.search}>
         <Tooltip label={t('search')}>
           <button
             type="button"
@@ -1106,64 +1230,7 @@ export function WorkspaceBrowser({
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
       <div className={css.listArea}>
-        {wide && (normalizedQuery !== ''
-          ? (
-            <SearchResults
-              useSessions={useSessions}
-              open={open}
-              workspaces={workspaces}
-              archivedSessionIds={archivedSessionIds}
-              query={normalizedQuery}
-              remote={remoteSearch}
-              resultLimit={searchResultLimit}
-              t={t}
-            />
-          )
-          : groupBy === 'flat'
-            ? (
-              <FlatList
-                useSessions={useSessions} open={open} forkSession={forkSession}
-                onSessionRename={onSessionRename} onSessionArchive={onSessionArchive}
-                archivedSessionIds={archivedSessionIds}
-                orderBy={orderBy}
-                sessionOrderByAccount={sessionOrderByAccount}
-                sessionUpdatedAtByAccount={sessionUpdatedAtByAccount}
-                syncSessionOrderAccount={actions.syncSessionOrderAccount}
-                setSessionOrder={actions.setSessionOrder}
-                t={t}
-              />
-            )
-            : (
-              <SessionTree
-                useSessions={useSessions}
-                onSessionRename={onSessionRename}
-                onSessionArchive={onSessionArchive}
-                forkSession={forkSession}
-                workspaces={workspaces}
-                groupExpansion={groupExpansion}
-                setGroupExpanded={actions.setGroupExpanded}
-                sessionOrderByAccount={sessionOrderByAccount}
-                sessionUpdatedAtByAccount={sessionUpdatedAtByAccount}
-                syncSessionOrderAccount={actions.syncSessionOrderAccount}
-                setSessionOrder={actions.setSessionOrder}
-                archivedSessionIds={archivedSessionIds}
-                startSession={startSession}
-                open={open}
-                insertWorkspaceBefore={insertWorkspaceBefore}
-                insertSessionBefore={insertSessionBefore}
-                orderBy={orderBy}
-                t={t}
-                onRenameRequest={(workspaceId, currentTitle) => {
-                  setRenameTarget({ workspaceId, currentTitle })
-                  setRenameDraft(currentTitle)
-                  setRenameError(null)
-                }}
-                onDeleteRequest={(workspaceId, title) => {
-                  setDeleteTarget({ workspaceId, title })
-                  setDeleteError(null)
-                }}
-              />
-            ))}
+        {renderListBody()}
       </div>
 
       <Modal

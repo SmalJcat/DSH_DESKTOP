@@ -13,22 +13,22 @@
   /* Shared width axis for the whole column: one content width W
      (--dsh-chat-content-width) for the transcript, the dock cards
      (todo/goal/queue: card minus four insets, 4 x 8 = 32), and the takeover
-     cards (question/approval/plan review); the input card alone is W + 32px.
+     cards (question/approval/plan review); the input card alone is W + 48px.
      The relation also holds when a narrow viewport shrinks everything: the
      chat scroller and the takeover frames pad clearance + 16px per side while
-     the input card clears the bare clearance, so the input card stays exactly
-     content + 32px at every width. Declared on the root because the
+     the input card clears the bare clearance, so the input card stays wider
+     than the content axis. Declared on the root because the
      transcript and the composer seat are sibling subtrees. */
-  --dsh-chat-content-width: 748px;
-  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
-  --dsh-composer-side-clearance: 16px;
+  --dsh-chat-content-width: 42rem;
+  --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 48px);
+  --dsh-composer-side-clearance: 20px;
   --dsh-composer-dock-inset: 8px;
 }
 
 .header {
   position: relative;
   flex: none;
-  padding: 12px 28px 0 20px;
+  padding: 8px 20px 0;
   border-bottom: 1px solid transparent;
 }
 
@@ -137,7 +137,7 @@
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 36px;
+  gap: 24px;
   margin-top: 4px;
   padding-left: 8px;
 }
@@ -228,13 +228,9 @@
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  /* The column scrolls on ONE axis. Stating `hidden` rather than leaving the
-     initial `visible` is what removes the horizontal bar: a box that scrolls in
-     one axis computes `visible` to `auto` in the other, so any bleed becomes
-     user-scrollable. `.heroGlow` bleeds by construction (1051/776 of the hero
-     box), which put a horizontal scrollbar under every center column narrower
-     than the glow. Clipping is unchanged — `overflow-y: auto` already made this
-     a scroll container that clips both axes, so this only takes away the bar. */
+  /* The column scrolls on one axis. Stating `hidden` rather than leaving the
+     initial `visible` prevents incidental horizontal overflow from creating a
+     second scrollbar. */
   overflow-x: hidden;
   /* Reserved unconditionally: the composer seat rides this box's content box in
      Chat and its padding box under a view's composer overlay, so an `auto`
@@ -311,7 +307,7 @@
    NOT absolute+transform: a transform would make this box the containing
    block for position:fixed descendants (pickers/modals), shrinking them. */
 .composerHero {
-  position: relative; /* .heroGlow positioning context */
+  position: relative;
   align-self: center;
   /* figma 75:8208 drew 12 between all three rows; the workspace row now sits
      8 above the card (its margin-top restores 12 under the hero chrome). */
@@ -324,20 +320,10 @@
   z-index: 1;
 }
 
-/* Blue backdrop ellipse (figma 313:14109), centered on the input card: the
-   card's resting center sits ~92px above the stack bottom (32 foot pad +
-   half of the ~120px two-row card); width tracks the card (glow asset 1051
-   vs design card 776) so blur scales in userSpace with it. z-index -1 keeps
-   it behind the in-flow hero content inside this stacking context. */
+/* The legacy hero asset stays mounted for component compatibility but the
+   quiet desktop presentation does not paint a decorative glow. */
 .heroGlow {
-  position: absolute;
-  left: 50%;
-  bottom: 92px;
-  z-index: -1;
-  width: calc(100% * 1051 / 776);
-  aspect-ratio: 1051 / 468;
-  transform: translate(-50%, 50%);
-  pointer-events: none;
+  display: none;
 }
 
 .heroWorkspaceRow {

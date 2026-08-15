@@ -1,7 +1,7 @@
 /**
- * Verify that the executable deploy manifest supplies every required workspace
- * peer in its dependency graph. With auto peer installation disabled, a missing
- * root peer can otherwise fail only when Cordis loads the packaged plugin.
+ * Verify that a deploy manifest supplies every required workspace peer in its
+ * dependency graph. With auto peer installation disabled, a missing peer can
+ * otherwise fail only when Cordis loads the packaged plugin.
  */
 import { globSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -21,14 +21,20 @@ interface WorkspacePackage {
   manifest: PackageManifest
 }
 
+type PeerSupply = 'root' | 'closure'
+
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({
   args: process.argv.slice(2),
-  options: { manifest: { type: 'string' } },
+  options: {
+    manifest: { type: 'string' },
+    'peer-supply': { type: 'string' },
+  },
 })
 const runtimeManifestPath = resolve(root, values.manifest ?? 'python/sdk-runtime/package.json')
 const runtimeManifest = await loadManifest(runtimeManifestPath)
 const runtimeName = runtimeManifest.name ?? 'python/sdk-runtime'
+const peerSupply = parsePeerSupply(values['peer-supply'])
 const workspace = await loadWorkspacePackages()
 const runtimeDependencies = runtimeManifest.dependencies ?? {}
 const parents = new Map<string, string | undefined>()
@@ -40,19 +46,11 @@ for (const dependency of Object.keys(runtimeDependencies).sort()) {
   queue.push(dependency)
 }
 
-const failures: string[] = []
 for (let index = 0; index < queue.length; index += 1) {
   const packageName = queue[index]
   if (packageName === undefined) continue
   const current = workspace.get(packageName)
   if (current === undefined) continue
-  const peers = current.manifest.peerDependencies ?? {}
-  const peerMeta = current.manifest.peerDependenciesMeta ?? {}
-  for (const peer of Object.keys(peers).sort()) {
-    if (!workspace.has(peer) || peerMeta[peer]?.optional === true) continue
-    if (runtimeDependencies[peer]?.startsWith('workspace:') === true) continue
-    failures.push(`${formatChain(runtimeName, packageName, parents)} -> ${peer}`)
-  }
   const dependencies = {
     ...current.manifest.dependencies,
     ...current.manifest.optionalDependencies,
@@ -64,16 +62,33 @@ for (let index = 0; index < queue.length; index += 1) {
   }
 }
 
+const failures: string[] = []
+for (const packageName of queue) {
+  const current = workspace.get(packageName)
+  if (current === undefined) continue
+  const peers = current.manifest.peerDependencies ?? {}
+  const peerMeta = current.manifest.peerDependenciesMeta ?? {}
+  for (const peer of Object.keys(peers).sort()) {
+    if (!workspace.has(peer) || peerMeta[peer]?.optional === true) continue
+    const supplied = peerSupply === 'root'
+      ? runtimeDependencies[peer]?.startsWith('workspace:') === true
+      : parents.has(peer)
+    if (supplied) continue
+    failures.push(`${formatChain(runtimeName, packageName, parents)} -> ${peer}`)
+  }
+}
+
 if (failures.length > 0) {
-  console.error('verify-runtime-closure: required workspace peers are missing from python/sdk-runtime dependencies:')
+  const location = peerSupply === 'root' ? 'root dependencies' : 'reachable dependency graph'
+  console.error(`verify-runtime-closure: required workspace peers are missing from ${runtimeName} ${location}:`)
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
 
-console.log(`verify-runtime-closure: ${queue.length} workspace packages form a closed runtime dependency graph.`)
+console.log(`verify-runtime-closure: ${queue.length} workspace packages form a closed ${peerSupply}-supplied runtime dependency graph for ${runtimeName}.`)
 
 async function loadWorkspacePackages(): Promise<Map<string, WorkspacePackage>> {
-  const paths = globSync(['packages/*/*/package.json', 'vendor/*/package.json'], { cwd: root })
+  const paths = globSync(['apps/*/package.json', 'packages/*/*/package.json', 'vendor/*/package.json'], { cwd: root })
     .sort()
     .map(relative => resolve(root, relative))
   const result = new Map<string, WorkspacePackage>()
@@ -82,6 +97,12 @@ async function loadWorkspacePackages(): Promise<Map<string, WorkspacePackage>> {
     if (manifest.name !== undefined) result.set(manifest.name, { path, manifest })
   }
   return result
+}
+
+function parsePeerSupply(raw: string | undefined): PeerSupply {
+  if (raw === undefined || raw === 'root') return 'root'
+  if (raw === 'closure') return raw
+  throw new Error(`verify-runtime-closure: --peer-supply must be root or closure, got ${JSON.stringify(raw)}.`)
 }
 
 async function loadManifest(path: string): Promise<PackageManifest> {

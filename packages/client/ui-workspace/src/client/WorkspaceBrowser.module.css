@@ -1,7 +1,7 @@
 /* Workspace browsing region (fills the sidebar shell's hole): section
    header, search capsule, and the scrolling session list. Wide/rail
    variants ride the shell's fold state through the `wide` owner prop —
-   rail state renders only the two 36x36 icon controls. */
+   rail state renders fixed 36x36 icon controls. */
 
 .root {
   --dsh-session-list-edge-inset: var(--dsh-sidebar-inline-padding);
@@ -27,7 +27,7 @@
   width: 28px;
   height: 28px;
   border: none;
-  border-radius: 50%;
+  border-radius: 6px;
   padding: 0;
   background: transparent;
   cursor: pointer;
@@ -38,7 +38,7 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* Section header: title, an inline search control, and the two trailing
+/* Section header: title, an inline search control, and the trailing
    actions. Expanding search collapses the action cluster and takes its room. */
 .sectionHeader {
   flex: none;
@@ -50,7 +50,7 @@
   padding-left: 4px;
   margin-bottom: 4px;
   box-sizing: border-box;
-  border-radius: 12px;
+  border-radius: 6px;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
 }
@@ -110,7 +110,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 60px;
+  max-width: 92px;
   opacity: 1;
   overflow: hidden;
   visibility: visible;
@@ -161,7 +161,7 @@
   margin-inline: -2px;
   padding: 0 4px 0 0;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 10px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-caption);
 }
@@ -244,13 +244,18 @@
    left anchor so the outer shell can translate the whole region uniformly. */
 .rail .sectionHeader {
   gap: 0;
+  height: auto;
+  flex-direction: column;
   padding-left: 0;
   margin-bottom: 12px;
   justify-content: flex-start;
+  overflow: visible;
 }
 
 .rail .headerActions {
   max-width: none;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .rail .iconButton {

@@ -12,6 +12,12 @@ DeepSeek Harness is currently in _developer preview_ and is iterating rapidly. *
 
 ## Run
 
+### Windows desktop application
+
+Download the current Windows x64 installer from [DSH_DESKTOP Releases](https://github.com/SmalJcat/DSH_DESKTOP/releases). The installer provides the local-only desktop GUI and workspace file browser without requiring a source checkout or a separate Node.js installation.
+
+The developer-preview installer is not code-signed, so Windows may display an unknown-publisher warning. Verify the SHA-256 checksum published beside the installer before running it.
+
 ### Run from `npm`
 
 Install `Node.js`, then run:

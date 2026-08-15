@@ -12,6 +12,12 @@ DeepSeek Harness 目前处于 _开发者预览_ 阶段，正在快速迭代。**
 
 ## 运行
 
+### Windows 桌面应用
+
+从 [DSH_DESKTOP Releases](https://github.com/SmalJcat/DSH_DESKTOP/releases) 下载当前 Windows x64 安装器。安装后即可使用仅限本机的桌面 GUI 与工作区文件浏览器，无需检出源码或单独安装 Node.js。
+
+开发者预览版安装器尚未进行代码签名，因此 Windows 可能显示未知发布者警告。运行前请核对与安装器一同发布的 SHA-256 校验和。
+
 ### 通过 `npm` 运行
 
 安装 `Node.js`，然后运行：

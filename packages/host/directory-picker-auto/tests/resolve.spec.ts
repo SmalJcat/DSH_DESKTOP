@@ -15,6 +15,34 @@ const attended: DirectoryPickerHostFacts = {
 }
 
 describe('resolveDirectoryPickerBackend', () => {
+  it('allows a deployment to select the in-app browser explicitly', () => {
+    expect(resolveDirectoryPickerBackend({
+      ...attended,
+      platform: 'win32',
+      env: { DSH_DIRECTORY_PICKER_MODE: 'browse' },
+    })).toBe('browse')
+  })
+
+  it('accepts native as an explicit preference while retaining safety checks', () => {
+    expect(resolveDirectoryPickerBackend({
+      ...attended,
+      platform: 'win32',
+      env: { DSH_DIRECTORY_PICKER_MODE: 'native' },
+    })).toBe('native')
+    expect(resolveDirectoryPickerBackend({
+      ...attended,
+      bindHost: '0.0.0.0',
+      env: { DSH_DIRECTORY_PICKER_MODE: 'native' },
+    })).toBe('browse')
+  })
+
+  it('rejects an unknown explicit picker mode', () => {
+    expect(() => resolveDirectoryPickerBackend({
+      ...attended,
+      env: { DSH_DIRECTORY_PICKER_MODE: 'sidecar' },
+    })).toThrow('DSH_DIRECTORY_PICKER_MODE')
+  })
+
   it('resolves native for a loopback bind on a display platform', () => {
     expect(resolveDirectoryPickerBackend(attended)).toBe('native')
     expect(resolveDirectoryPickerBackend({ ...attended, platform: 'win32' })).toBe('native')

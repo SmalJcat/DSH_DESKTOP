@@ -1,13 +1,47 @@
 .frame {
+  --dsh-desktop-titlebar-height: 0px;
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
   grid-template-rows: 100%;
   height: 100%;
+  box-sizing: border-box;
+  padding-top: var(--dsh-desktop-titlebar-height);
   overflow: hidden;
   background: var(--dsw-alias-bg-base);
   /* Collapse/expand animates the tracks on the deepsuite sider curve
      (--ds-ease-in-out / --ds-transition-duration-slow, ui-theme base.css). */
   transition: grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+.frame[data-desktop] {
+  --dsh-desktop-titlebar-height: 48px;
+}
+
+.desktopTitlebar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  height: var(--dsh-desktop-titlebar-height);
+  box-sizing: border-box;
+  padding: 0 150px 0 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.desktopTitle {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Dragging writes widths at pointer cadence; easing them would detach the
@@ -53,7 +87,7 @@
    adds a visible 12x32 pill at vertical center; sidebar keeps only the hit strip. */
 .handle {
   position: absolute;
-  top: 0;
+  top: var(--dsh-desktop-titlebar-height);
   bottom: 0;
   width: 8px;
   margin-left: -4px;

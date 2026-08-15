@@ -13,6 +13,7 @@ import type { ListingCandidate } from '../src/index.ts'
 let root: string
 let capability: DirectoryPickerBrowseCapability
 let dispose: () => Promise<void>
+let fileLinkCreated = false
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-browse-'))
@@ -24,10 +25,10 @@ beforeAll(async () => {
   await symlink(join(root, 'gone'), join(root, 'broken'), 'junction')
   try {
     await symlink(join(root, 'notes.txt'), join(root, 'file-link'))
+    fileLinkCreated = true
   } catch {
-    // Windows denies unprivileged file symlinks; the file-link row only
-    // feeds the POSIX lanes' coverage of the symlink-to-file arm, and every
-    // assertion below expects it to be filtered out anyway.
+    // Windows may deny unprivileged file symlinks; the ordinary file remains
+    // the portable assertion while POSIX covers the symlink-to-file branch.
   }
 
   const ctx = new Context()
@@ -45,12 +46,16 @@ afterAll(async () => {
 })
 
 describe('BrowseDirectoryPicker', () => {
-  it('lists directories only, flags hidden rows, follows symlinks, skips broken links, sorts by name', async () => {
+  it('lists directories and files, flags hidden rows, follows symlinks, skips broken links, sorts by name', async () => {
     const listing = await capability.list(root)
     expect(listing.path).toBe(root)
     expect(listing.home).toBe(homedir())
     expect(listing.entries.map(entry => entry.name)).toEqual(['.hidden-dir', 'linked', 'projects'])
+    expect(listing.files?.map(entry => entry.name)).toEqual(
+      fileLinkCreated ? ['file-link', 'notes.txt'] : ['notes.txt'],
+    )
     expect(listing.entries.map(entry => entry.hidden)).toEqual([true, false, false])
+    expect(listing.files?.every(entry => entry.path === join(root, entry.name))).toBe(true)
     // Every entry path is absolute and host-joined — clients never join segments.
     expect(listing.entries.every(entry => entry.path === join(root, entry.name))).toBe(true)
     // Well under the default bound: the complete level, not a cut one.
@@ -78,6 +83,16 @@ describe('BrowseDirectoryPicker', () => {
       const inWindow = await bounded.list(join(root, 'projects', 'harness'))
       expect(inWindow.entries.map(entry => entry.name)).toEqual(['a'])
       expect(inWindow.truncated).toBe(true)
+
+      // The bound applies to both arrays together, with the global
+      // name-sorted head deciding which kind survives.
+      const mixed = join(root, 'mixed')
+      await mkdir(join(mixed, 'z-dir'), { recursive: true })
+      await writeFile(join(mixed, 'a-file.txt'), 'file')
+      const mixedListing = await bounded.list(mixed)
+      expect(mixedListing.entries).toEqual([])
+      expect(mixedListing.files?.map(entry => entry.name)).toEqual(['a-file.txt'])
+      expect(mixedListing.truncated).toBe(true)
     } finally {
       await fiber.dispose()
     }
@@ -137,7 +152,7 @@ describe('BrowseDirectoryPicker', () => {
   })
 
   it('boundedInsert keeps the window name-sorted and bounded, reporting evictions', () => {
-    const candidate = (name: string): ListingCandidate => ({ name, isDirectory: true, isSymbolicLink: false })
+    const candidate = (name: string): ListingCandidate => ({ name, isDirectory: true, isFile: false, isSymbolicLink: false })
     const window: ListingCandidate[] = []
     expect(boundedInsert(window, candidate('m'), 2)).toBe(false)
     expect(boundedInsert(window, candidate('z'), 2)).toBe(false)

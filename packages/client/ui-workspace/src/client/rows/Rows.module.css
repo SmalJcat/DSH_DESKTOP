@@ -8,8 +8,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: 8px;
-  padding: 0 8px;
+  border-radius: 6px;
+  padding: 0 6px;
   cursor: pointer;
   user-select: none;
   color: var(--dsw-alias-label-primary);
@@ -21,7 +21,7 @@
 }
 
 .sessionRow.selected {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-specific-sidebar-nav-item-active);
 }
 
 .searchResultRow {
@@ -95,7 +95,7 @@
 
 /* Compact one-line Workspace row after removing the session-count subtitle. */
 .projectRow {
-  height: 34px;
+  height: 32px;
   align-items: center;
   box-sizing: border-box;
 }
@@ -106,7 +106,7 @@
 
 /* Session cell (figma): pad 8, a 16px status slot, then a 4px title gap. */
 .sessionRow {
-  height: 32px;
+  height: 30px;
   gap: 0;
   /* Mount fade: session rows appear by unfolding a group (or the tree
      mounting). Stable row keys keep already-visible rows from replaying it. */
